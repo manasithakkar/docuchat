@@ -8,7 +8,7 @@ import numpy as np
 model = SentenceTransformer("all-MiniLM-L6-v2")
 
 
-def chunk_text(text, chunk_size=250, overlap=40):
+def chunk_text(pages, chunk_size=250, overlap=40):
     import re
 
     section_headers = [
@@ -20,46 +20,51 @@ def chunk_text(text, chunk_size=250, overlap=40):
         "EDUCATION"
     ]
 
-    # Identify section headings
     pattern = r"(?im)^\s*(" + "|".join(
         re.escape(header) for header in section_headers
     ) + r")\s*$"
 
-    matches = list(re.finditer(pattern, text))
-
-    sections = []
-
-    if not matches:
-        sections = [text]
-    else:
-        if matches[0].start() > 0:
-            sections.append(text[:matches[0].start()])
-
-        for i, match in enumerate(matches):
-            start = match.start()
-            end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-            sections.append(text[start:end])
-
     chunks = []
 
-    for section in sections:
-        words = section.split()
+    for page_data in pages:
+        page_number = page_data["page"]
+        text = page_data["text"]
 
-        if not words:
-            continue
+        matches = list(re.finditer(pattern, text))
+        sections = []
 
-        start = 0
+        if not matches:
+            sections = [text]
+        else:
+            if matches[0].start() > 0:
+                sections.append(text[:matches[0].start()])
 
-        while start < len(words):
-            end = start + chunk_size
-            chunk = " ".join(words[start:end])
+            for i, match in enumerate(matches):
+                start = match.start()
+                end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+                sections.append(text[start:end])
 
-            chunks.append(chunk)
+        for section in sections:
+            words = section.split()
 
-            if end >= len(words):
-                break
+            if not words:
+                continue
 
-            start = end - overlap
+            start = 0
+
+            while start < len(words):
+                end = start + chunk_size
+                chunk = " ".join(words[start:end])
+
+                chunks.append({
+                    "text": chunk,
+                    "page": page_number
+                })
+
+                if end >= len(words):
+                    break
+
+                start = end - overlap
 
     return chunks
 
@@ -68,7 +73,9 @@ def tokenize(text):
 
 
 def create_search_index(chunks):
-    embeddings = model.encode(chunks)
+    chunk_texts = [chunk["text"] for chunk in chunks]
+
+    embeddings = model.encode(chunk_texts)
     embeddings = np.array(embeddings).astype("float32")
 
     faiss.normalize_L2(embeddings)
@@ -76,7 +83,7 @@ def create_search_index(chunks):
     faiss_index = faiss.IndexFlatIP(embeddings.shape[1])
     faiss_index.add(embeddings)
 
-    tokenized_chunks = [tokenize(chunk) for chunk in chunks]
+    tokenized_chunks = [tokenize(text) for text in chunk_texts]
     bm25_index = BM25Okapi(tokenized_chunks)
 
     return faiss_index, bm25_index
@@ -130,7 +137,8 @@ def search_document(question, chunks, faiss_index, bm25_index, top_k=5):
                 break
 
         results.append({
-            "text": chunks[idx],
+            "text": chunks[idx]["text"],
+            "page": chunks[idx]["page"],
             "score": semantic_score,
             "hybrid_score": hybrid_score
         })

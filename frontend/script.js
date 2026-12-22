@@ -38,12 +38,7 @@ fileInput.addEventListener("change", async () => {
             throw new Error(result.detail || "Upload failed");
         }
 
-        currentDocumentId = result.document_id;
-
-        documentList.innerHTML = `
-            <p>📄 ${result.filename}</p>
-            <small>${result.total_pages} pages</small>
-        `;
+        await loadSavedDocuments(result.document_id);
 
         messages.innerHTML = `
             <div class="welcome">
@@ -121,7 +116,7 @@ async function sendQuestion() {
                 sourceItem.className = "source-item";
 
                 const heading = document.createElement("strong");
-                heading.textContent = `Source ${index + 1} · Similarity: ${source.score.toFixed(3)}`;
+                heading.textContent = `${source.filename} · Page ${source.page} · Similarity: ${source.score.toFixed(3)}`;
 
                 const content = document.createElement("p");
                 content.textContent = source.text;
@@ -156,8 +151,91 @@ function addMessage(text, sender) {
     return message;
 }
 
-// Load previously uploaded documents when the page opens
-async function loadSavedDocuments() {
+// Display documents in the sidebar
+function displayDocuments(documents, selectedDocumentId = null) {
+    documentList.innerHTML = "";
+
+    documents.forEach((doc, index) => {
+        const documentItem = document.createElement("div");
+        documentItem.className = "document-item";
+
+        const button = document.createElement("button");
+        button.textContent = doc.filename;
+        button.className = "document-button";
+
+        button.addEventListener("click", () => {
+            currentDocumentId = doc.document_id;
+
+            document.querySelectorAll(".document-button")
+                .forEach(btn => btn.classList.remove("selected"));
+
+            button.classList.add("selected");
+
+            questionInput.disabled = false;
+            sendButton.disabled = false;
+        });
+
+        const deleteButton = document.createElement("button");
+        deleteButton.textContent = "×";
+        deleteButton.className = "delete-button";
+        deleteButton.title = "Delete document";
+
+        deleteButton.addEventListener("click", () => {
+            deleteDocument(doc.document_id, doc.filename);
+        });
+
+        documentItem.appendChild(button);
+        documentItem.appendChild(deleteButton);
+        documentList.appendChild(documentItem);
+
+        if (
+            doc.document_id === selectedDocumentId ||
+            (!selectedDocumentId && index === 0)
+        ) {
+            button.click();
+        }
+    });
+}
+
+// Delete a document
+async function deleteDocument(documentId, filename) {
+    const confirmed = confirm(`Are you sure you want to delete "${filename}"?`);
+
+    if (!confirmed) return;
+
+    try {
+        const response = await fetch(
+            `${API_URL}/documents/${documentId}`,
+            { method: "DELETE" }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.detail || "Could not delete document.");
+        }
+
+        if (currentDocumentId === documentId) {
+            currentDocumentId = null;
+            questionInput.disabled = true;
+            sendButton.disabled = true;
+            messages.innerHTML = `
+                <div class="welcome">
+                    <h1>Document deleted</h1>
+                    <p>Select another document or upload a new one.</p>
+                </div>
+            `;
+        }
+
+        await loadSavedDocuments();
+
+    } catch (error) {
+        alert(error.message);
+    }
+}
+
+// Load previously uploaded documents
+async function loadSavedDocuments(selectedDocumentId = null) {
     try {
         const response = await fetch(`${API_URL}/documents`);
         const result = await response.json();
@@ -166,30 +244,7 @@ async function loadSavedDocuments() {
             throw new Error("Could not load saved documents.");
         }
 
-        if (result.documents.length === 0) return;
-
-        documentList.innerHTML = "";
-
-        result.documents.forEach((doc, index) => {
-            const button = document.createElement("button");
-            button.textContent = doc.filename;
-            button.style.display = "block";
-
-            button.addEventListener("click", () => {
-                currentDocumentId = doc.document_id;
-                questionInput.disabled = false;
-                sendButton.disabled = false;
-            });
-
-            documentList.appendChild(button);
-
-            // Automatically select the first document
-            if (index === 0) {
-                currentDocumentId = doc.document_id;
-                questionInput.disabled = false;
-                sendButton.disabled = false;
-            }
-        });
+        displayDocuments(result.documents, selectedDocumentId);
 
     } catch (error) {
         console.error(error);

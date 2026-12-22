@@ -254,3 +254,60 @@ header p {
     line-height: 1.6;
     white-space: pre-wrap;
 }
+
+.document-button {
+    display: block;
+    width: 100%;
+    padding: 12px;
+    margin-bottom: 8px;
+    text-align: left;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: inherit;
+    cursor: pointer;
+}
+
+.document-button:hover {
+    background: #f0f0f0;
+}
+
+.document-button.selected {
+    background: #e8efff;
+    border-color: #b8ccff;
+    font-weight: 600;
+}
+
+.document-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 8px;
+}
+
+.document-item .document-button {
+    flex: 1;
+    min-width: 0;
+    margin-bottom: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.delete-button {
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #999;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.delete-button:hover {
+    background: #fee2e2;
+    color: #dc2626;
+}

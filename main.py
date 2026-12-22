@@ -7,7 +7,7 @@ from services.document_store import (
     delete_document,
     get_document_filename
 )
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from services.document_store import search_document_store
 from services.answer_generator import generate_answer
 from pathlib import Path
@@ -207,7 +207,7 @@ async def upload_document(file: UploadFile = File(...)):
 class QuestionRequest(BaseModel):
     document_id: str
     question: str
-
+    history: list[dict[str, str]] = Field(default_factory=list)
 
 @app.post("/ask")
 async def ask_question(request: QuestionRequest):
@@ -237,7 +237,8 @@ async def ask_question(request: QuestionRequest):
 
     answer = generate_answer(
         request.question,
-        context
+        context,
+        request.history
     )
 
     return {

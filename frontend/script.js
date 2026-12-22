@@ -9,6 +9,7 @@ const questionInput = document.getElementById("questionInput");
 const sendButton = document.getElementById("sendButton");
 
 let currentDocumentId = null;
+let conversationHistory = [];
 
 // Upload document
 uploadButton.addEventListener("click", () => {
@@ -88,7 +89,8 @@ async function sendQuestion() {
             },
             body: JSON.stringify({
                 document_id: currentDocumentId,
-                question: question
+                question: question,
+                history: conversationHistory
             })
         });
 
@@ -100,6 +102,11 @@ async function sendQuestion() {
 
         // Display the generated answer
         loadingMessage.textContent = result.answer || result.message;
+
+        conversationHistory.push({
+            question: question,
+            answer: result.answer || result.message
+        });
 
         // Display retrieved document sources
         if (result.sources && result.sources.length > 0) {
@@ -165,7 +172,8 @@ function displayDocuments(documents, selectedDocumentId = null) {
 
         button.addEventListener("click", () => {
             currentDocumentId = doc.document_id;
-
+            conversationHistory = [];
+            
             document.querySelectorAll(".document-button")
                 .forEach(btn => btn.classList.remove("selected"));
 

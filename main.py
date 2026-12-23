@@ -89,7 +89,13 @@ def get_documents():
 
     documents = []
 
-    for file_path in upload_folder.glob("*.pdf"):
+    pdf_files = sorted(
+        upload_folder.glob("*.pdf"),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True  # newest first
+    )
+
+    for file_path in pdf_files:
         metadata_path = file_path.with_suffix(".txt")
 
         filename = (

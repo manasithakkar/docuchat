@@ -5,12 +5,11 @@ from rank_bm25 import BM25Okapi
 import faiss
 import numpy as np
 
+
 model = SentenceTransformer("all-MiniLM-L6-v2")
 
 
 def chunk_text(pages, chunk_size=250, overlap=40):
-    import re
-
     section_headers = [
         "PROFILE",
         "TECHNICAL SKILLS",
@@ -41,7 +40,11 @@ def chunk_text(pages, chunk_size=250, overlap=40):
 
             for i, match in enumerate(matches):
                 start = match.start()
-                end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+                end = (
+                    matches[i + 1].start()
+                    if i + 1 < len(matches)
+                    else len(text)
+                )
                 sections.append(text[start:end])
 
         for section in sections:
@@ -68,6 +71,7 @@ def chunk_text(pages, chunk_size=250, overlap=40):
 
     return chunks
 
+
 def tokenize(text):
     return re.findall(r"\b\w+\b", text.lower())
 
@@ -83,20 +87,35 @@ def create_search_index(chunks):
     faiss_index = faiss.IndexFlatIP(embeddings.shape[1])
     faiss_index.add(embeddings)
 
-    tokenized_chunks = [tokenize(text) for text in chunk_texts]
+    tokenized_chunks = [
+        tokenize(text) for text in chunk_texts
+    ]
+
     bm25_index = BM25Okapi(tokenized_chunks)
 
     return faiss_index, bm25_index
 
 
-def search_document(question, chunks, faiss_index, bm25_index, top_k=5):
+def search_document(
+    question,
+    chunks,
+    faiss_index,
+    bm25_index,
+    top_k=5
+):
     question_embedding = model.encode([question])
-    question_embedding = np.array(question_embedding).astype("float32")
+    question_embedding = np.array(
+        question_embedding
+    ).astype("float32")
 
     faiss.normalize_L2(question_embedding)
 
     semantic_k = min(8, len(chunks))
-    scores, indices = faiss_index.search(question_embedding, semantic_k)
+
+    scores, indices = faiss_index.search(
+        question_embedding,
+        semantic_k
+    )
 
     semantic_ranks = {
         int(idx): rank
@@ -104,7 +123,10 @@ def search_document(question, chunks, faiss_index, bm25_index, top_k=5):
         if idx >= 0
     }
 
-    keyword_scores = bm25_index.get_scores(tokenize(question))
+    keyword_scores = bm25_index.get_scores(
+        tokenize(question)
+    )
+
     keyword_indices = np.argsort(keyword_scores)[::-1][:semantic_k]
 
     keyword_ranks = {
@@ -113,8 +135,9 @@ def search_document(question, chunks, faiss_index, bm25_index, top_k=5):
         if keyword_scores[idx] > 0
     }
 
-    # Combine rankings using Reciprocal Rank Fusion
+    # Combine rankings using Reciprocal Rank Fusion.
     combined_indices = set(semantic_ranks) | set(keyword_ranks)
+
     results = []
 
     for idx in combined_indices:
@@ -143,6 +166,9 @@ def search_document(question, chunks, faiss_index, bm25_index, top_k=5):
             "hybrid_score": hybrid_score
         })
 
-    results.sort(key=lambda item: item["hybrid_score"], reverse=True)
+    results.sort(
+        key=lambda item: item["hybrid_score"],
+        reverse=True
+    )
 
     return results[:top_k]

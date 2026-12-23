@@ -1,15 +1,56 @@
+
 const API_URL = "http://127.0.0.1:8000";
 
 const uploadButton = document.getElementById("uploadButton");
 const fileInput = document.getElementById("fileInput");
 const documentList = document.getElementById("documentList");
 const messages = document.getElementById("messages");
-
 const questionInput = document.getElementById("questionInput");
 const sendButton = document.getElementById("sendButton");
+const chatForm = document.getElementById("chatForm");
 
 let currentDocumentId = null;
 let conversationHistory = [];
+let documentLoadRequest = 0;
+
+function showWelcome(title, description) {
+    messages.innerHTML = `
+        <div class="welcome">
+            <h1>${title}</h1>
+            <p>${description}</p>
+        </div>
+    `;
+}
+
+function selectDocument(documentId) {
+    const buttons = documentList.querySelectorAll(".document-button");
+
+    const selectedButton = Array.from(buttons).find(
+        button => button.dataset.documentId === documentId
+    );
+
+    if (!selectedButton) {
+        throw new Error(`Document button not found for ID: ${documentId}`);
+    }
+
+    currentDocumentId = documentId;
+    conversationHistory = [];
+
+    buttons.forEach(button => {
+        button.classList.toggle(
+            "selected",
+            button.dataset.documentId === documentId
+        );
+    });
+
+    questionInput.disabled = false;
+    sendButton.disabled = false;
+
+    showWelcome(
+        "What would you like to know?",
+        "Ask questions about your selected document."
+    );
+}
 
 // Upload document
 uploadButton.addEventListener("click", () => {
@@ -20,6 +61,12 @@ fileInput.addEventListener("change", async () => {
     const file = fileInput.files[0];
 
     if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith(".pdf")) {
+        alert("Please select a PDF file.");
+        fileInput.value = "";
+        return;
+    }
 
     const formData = new FormData();
     formData.append("file", file);
@@ -36,22 +83,22 @@ fileInput.addEventListener("change", async () => {
         const result = await response.json();
 
         if (!response.ok) {
-            throw new Error(result.detail || "Upload failed");
+            throw new Error(result.detail || "Upload failed.");
         }
 
         await loadSavedDocuments(result.document_id);
 
-        messages.innerHTML = `
-            <div class="welcome">
-                <h1>Document uploaded!</h1>
-                <p>${result.filename} is ready. Ask a question!</p>
-            </div>
-        `;
+        if (currentDocumentId !== result.document_id) {
+            throw new Error("The uploaded PDF could not be selected.");
+        }
 
-        questionInput.disabled = false;
-        sendButton.disabled = false;
+        showWelcome(
+            "Document uploaded!",
+            `${result.filename} is ready. Ask a question!`
+        );
 
     } catch (error) {
+        console.error("Upload error:", error);
         alert(error.message);
     } finally {
         uploadButton.disabled = false;
@@ -60,18 +107,19 @@ fileInput.addEventListener("change", async () => {
     }
 });
 
-// Handle chat form submission
-const chatForm = document.getElementById("chatForm");
-
-chatForm.addEventListener("submit", (event) => {
+// Submit chat question
+chatForm.addEventListener("submit", event => {
     event.preventDefault();
     sendQuestion();
 });
 
+// Send question
 async function sendQuestion() {
     const question = questionInput.value.trim();
 
     if (!question || !currentDocumentId) return;
+
+    const selectedDocumentId = currentDocumentId;
 
     addMessage(question, "user");
 
@@ -88,7 +136,7 @@ async function sendQuestion() {
                 "Content-Type": "application/json"
             },
             body: JSON.stringify({
-                document_id: currentDocumentId,
+                document_id: selectedDocumentId,
                 question: question,
                 history: conversationHistory
             })
@@ -97,18 +145,20 @@ async function sendQuestion() {
         const result = await response.json();
 
         if (!response.ok) {
-            throw new Error(result.detail || "Something went wrong");
+            throw new Error(result.detail || "Something went wrong.");
         }
 
-        // Display the generated answer
-        loadingMessage.textContent = result.answer || result.message;
+        if (currentDocumentId !== selectedDocumentId) return;
+
+        const answer = result.answer || result.message;
+
+        loadingMessage.textContent = answer;
 
         conversationHistory.push({
             question: question,
-            answer: result.answer || result.message
+            answer: answer
         });
 
-        // Display retrieved document sources
         if (result.sources && result.sources.length > 0) {
             const sourcesContainer = document.createElement("details");
             sourcesContainer.className = "sources";
@@ -118,12 +168,13 @@ async function sendQuestion() {
 
             sourcesContainer.appendChild(summary);
 
-            result.sources.forEach((source, index) => {
+            result.sources.forEach(source => {
                 const sourceItem = document.createElement("div");
                 sourceItem.className = "source-item";
 
                 const heading = document.createElement("strong");
-                heading.textContent = `${source.filename} · Page ${source.page} · Similarity: ${source.score.toFixed(3)}`;
+                heading.textContent =
+                    `${source.filename} · Page ${source.page} · Similarity: ${source.score.toFixed(3)}`;
 
                 const content = document.createElement("p");
                 content.textContent = source.text;
@@ -137,11 +188,15 @@ async function sendQuestion() {
         }
 
     } catch (error) {
-        loadingMessage.textContent = `Error: ${error.message}`;
+        if (currentDocumentId === selectedDocumentId) {
+            loadingMessage.textContent = `Error: ${error.message}`;
+        }
     } finally {
-        questionInput.disabled = false;
-        sendButton.disabled = false;
-        questionInput.focus();
+        if (currentDocumentId === selectedDocumentId) {
+            questionInput.disabled = false;
+            sendButton.disabled = false;
+            questionInput.focus();
+        }
     }
 }
 
@@ -158,29 +213,21 @@ function addMessage(text, sender) {
     return message;
 }
 
-// Display documents in the sidebar
+// Display document list
 function displayDocuments(documents, selectedDocumentId = null) {
     documentList.innerHTML = "";
 
-    documents.forEach((doc, index) => {
+    documents.forEach(doc => {
         const documentItem = document.createElement("div");
         documentItem.className = "document-item";
 
         const button = document.createElement("button");
         button.textContent = doc.filename;
         button.className = "document-button";
+        button.dataset.documentId = doc.document_id;
 
         button.addEventListener("click", () => {
-            currentDocumentId = doc.document_id;
-            conversationHistory = [];
-            
-            document.querySelectorAll(".document-button")
-                .forEach(btn => btn.classList.remove("selected"));
-
-            button.classList.add("selected");
-
-            questionInput.disabled = false;
-            sendButton.disabled = false;
+            selectDocument(doc.document_id);
         });
 
         const deleteButton = document.createElement("button");
@@ -195,19 +242,67 @@ function displayDocuments(documents, selectedDocumentId = null) {
         documentItem.appendChild(button);
         documentItem.appendChild(deleteButton);
         documentList.appendChild(documentItem);
-
-        if (
-            doc.document_id === selectedDocumentId ||
-            (!selectedDocumentId && index === 0)
-        ) {
-            button.click();
-        }
     });
+
+    let documentToSelect;
+
+    if (selectedDocumentId) {
+        documentToSelect = documents.find(
+            doc => doc.document_id === selectedDocumentId
+        );
+
+        if (!documentToSelect) {
+            throw new Error(
+                `Uploaded document not found in list: ${selectedDocumentId}`
+            );
+        }
+    } else {
+        documentToSelect = documents.find(
+            doc => doc.document_id === currentDocumentId
+        ) || documents[0];
+    }
+
+    if (documentToSelect) {
+        selectDocument(documentToSelect.document_id);
+    } else {
+        currentDocumentId = null;
+        conversationHistory = [];
+
+        questionInput.disabled = true;
+        sendButton.disabled = true;
+
+        documentList.innerHTML =
+            '<p class="empty">No documents uploaded yet.</p>';
+
+        showWelcome(
+            "What would you like to know?",
+            "Upload a document and ask questions about it."
+        );
+    }
 }
 
-// Delete a document
+// Load saved documents
+async function loadSavedDocuments(selectedDocumentId = null) {
+    const requestId = ++documentLoadRequest;
+
+    const response = await fetch(`${API_URL}/documents`);
+    const result = await response.json();
+
+    if (!response.ok) {
+        throw new Error("Could not load saved documents.");
+    }
+
+    // Ignore older requests that finish after newer ones.
+    if (requestId !== documentLoadRequest) return;
+
+    displayDocuments(result.documents, selectedDocumentId);
+}
+
+// Delete document
 async function deleteDocument(documentId, filename) {
-    const confirmed = confirm(`Are you sure you want to delete "${filename}"?`);
+    const confirmed = confirm(
+        `Are you sure you want to delete "${filename}"?`
+    );
 
     if (!confirmed) return;
 
@@ -225,14 +320,6 @@ async function deleteDocument(documentId, filename) {
 
         if (currentDocumentId === documentId) {
             currentDocumentId = null;
-            questionInput.disabled = true;
-            sendButton.disabled = true;
-            messages.innerHTML = `
-                <div class="welcome">
-                    <h1>Document deleted</h1>
-                    <p>Select another document or upload a new one.</p>
-                </div>
-            `;
         }
 
         await loadSavedDocuments();
@@ -242,21 +329,7 @@ async function deleteDocument(documentId, filename) {
     }
 }
 
-// Load previously uploaded documents
-async function loadSavedDocuments(selectedDocumentId = null) {
-    try {
-        const response = await fetch(`${API_URL}/documents`);
-        const result = await response.json();
-
-        if (!response.ok) {
-            throw new Error("Could not load saved documents.");
-        }
-
-        displayDocuments(result.documents, selectedDocumentId);
-
-    } catch (error) {
-        console.error(error);
-    }
-}
-
-loadSavedDocuments();
+// Load documents on startup
+loadSavedDocuments().catch(error => {
+    console.error("Document loading failed:", error);
+});
